@@ -36,7 +36,12 @@ export async function optimizeRoute(payload) {
 
   const formattedPayload = {
     driverId: payload.driverId || 1,
+    createdBy: payload.createdBy,
     routeDate: payload.routeDate || new Date().toISOString().split('T')[0],
+    factorInTraffic: payload.factorInTraffic ?? true,
+    avoidTolls: payload.avoidTolls ?? false,
+    avoidHighways: payload.avoidHighways ?? false,
+    hasFinalStop: Boolean(payload.hasFinalStop),
     stops: payload.stops.map((stop) => ({
       originalExtractedText: stop.originalExtractedText || stop.correctedAddress,
       correctedAddress: stop.correctedAddress,

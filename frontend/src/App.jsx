@@ -35,8 +35,18 @@ export default function App() {
   const [originAddress, setOriginAddress] = useState(() =>
     loadFromStorage('origin', '')
   );
+  const [finalStopAddress, setFinalStopAddress] = useState(() =>
+    loadFromStorage('final_stop', '')
+  );
   const [presets, setPresets] = useState(() =>
     loadFromStorage('origin_presets', DEFAULT_PRESETS)
+  );
+  const [routeOptions, setRouteOptions] = useState(() =>
+    loadFromStorage('route_options', {
+      factorInTraffic: true,
+      avoidTolls: false,
+      avoidHighways: false,
+    })
   );
   const [selectedDriverId, setSelectedDriverId] = useState(() =>
     loadFromStorage('driver_id', 1)
@@ -52,10 +62,16 @@ export default function App() {
       (s) => s && s.correctedAddress && s.correctedAddress.trim().length > 0
     );
     const savedOrigin = loadFromStorage('origin', '');
+    const savedFinalStop = loadFromStorage('final_stop', '');
     const savedStep = loadFromStorage('current_step', null);
 
     if (savedStep === 'drive' && savedManifest) return 'drive';
-    if (savedStep === 'verify' && (validSavedStops.length > 0 || (savedOrigin && savedOrigin.trim().length > 0))) {
+    if (
+      savedStep === 'verify' &&
+      (validSavedStops.length > 0 ||
+        (savedOrigin && savedOrigin.trim().length > 0) ||
+        (savedFinalStop && savedFinalStop.trim().length > 0))
+    ) {
       return 'verify';
     }
     if (savedStep === 'upload') return 'upload';
@@ -98,6 +114,11 @@ export default function App() {
   }, [originAddress]);
 
   useEffect(() => {
+    const cleanFinal = (finalStopAddress || '').trim();
+    saveToStorage('final_stop', cleanFinal);
+  }, [finalStopAddress]);
+
+  useEffect(() => {
     saveToStorage('driver_id', selectedDriverId);
   }, [selectedDriverId]);
 
@@ -108,6 +129,10 @@ export default function App() {
   useEffect(() => {
     saveToStorage('origin_presets', presets);
   }, [presets]);
+
+  useEffect(() => {
+    saveToStorage('route_options', routeOptions);
+  }, [routeOptions]);
 
   // Check backend health on mount
   const checkHealth = useCallback(async () => {
@@ -148,6 +173,7 @@ export default function App() {
     setStops([]);
     setFiles([]);
     setOriginAddress('');
+    setFinalStopAddress('');
     setPresets(DEFAULT_PRESETS);
     setSelectedDriverId(1);
     setRouteDate(new Date().toISOString().split('T')[0]);
@@ -170,6 +196,7 @@ export default function App() {
       (prev || []).filter((s) => s && s.correctedAddress && s.correctedAddress.trim().length > 0)
     );
     setOriginAddress((prev) => (prev ? prev.trim() : ''));
+    setFinalStopAddress((prev) => (prev ? prev.trim() : ''));
   };
 
   // Step navigation rules (strictly based on non-empty stops or origin)
@@ -177,9 +204,10 @@ export default function App() {
     (s) => s && s.correctedAddress && s.correctedAddress.trim().length > 0
   ).length;
   const hasValidOrigin = Boolean(originAddress && originAddress.trim().length > 0);
-  const canGoToVerify = validStopsCount > 0 || manifest !== null || hasValidOrigin;
+  const hasValidFinalStop = Boolean(finalStopAddress && finalStopAddress.trim().length > 0);
+  const canGoToVerify = validStopsCount > 0 || manifest !== null || hasValidOrigin || hasValidFinalStop;
   const canGoToDrive = manifest !== null;
-  const maxAllowedStep = manifest ? 3 : (validStopsCount > 0 || hasValidOrigin) ? 2 : 1;
+  const maxAllowedStep = manifest ? 3 : (validStopsCount > 0 || hasValidOrigin || hasValidFinalStop) ? 2 : 1;
 
   // Step 1: Extract addresses using Gemini OCR (Appends to existing stops to avoid rescanning!)
   const handleExtract = async () => {
@@ -319,7 +347,7 @@ export default function App() {
       setRouteDate(selectedManifest.routeDate);
     }
 
-    // Populate stops and origin
+    // Populate stops, origin, and optional final stop
     if (selectedManifest.stops && selectedManifest.stops.length > 0) {
       const sortedStops = [...selectedManifest.stops].sort(
         (a, b) => (a.optimizedSequence ?? 0) - (b.optimizedSequence ?? 0)
@@ -328,8 +356,17 @@ export default function App() {
       // First stop is origin depot
       setOriginAddress(sortedStops[0].correctedAddress);
 
-      // Remaining stops
-      const deliveryStops = sortedStops.slice(1).map((s) => ({
+      let rawDeliverySlice;
+      if (selectedManifest.hasFinalStop && sortedStops.length >= 2) {
+        setFinalStopAddress(sortedStops[sortedStops.length - 1].correctedAddress);
+        rawDeliverySlice = sortedStops.slice(1, -1);
+      } else {
+        setFinalStopAddress('');
+        rawDeliverySlice = sortedStops.slice(1);
+      }
+
+      // Intermediate delivery stops
+      const deliveryStops = rawDeliverySlice.map((s) => ({
         originalExtractedText: s.originalExtractedText || s.correctedAddress,
         correctedAddress: s.correctedAddress,
         isManuallyEdited: Boolean(s.isManuallyEdited),
@@ -348,8 +385,9 @@ export default function App() {
 
   // Start manual entry directly without scanning photos
   const handleStartManualEntry = () => {
-    // Reset origin address
+    // Reset origin and final stop addresses
     setOriginAddress('');
+    setFinalStopAddress('');
     // Remove previous blank items and add a single empty row ready for typing
     setStops((prev) => {
       const valid = (prev || []).filter(
@@ -388,6 +426,16 @@ export default function App() {
 
     combinedStops.push(...validStops);
 
+    const cleanFinalStop = (finalStopAddress || '').trim();
+    const hasFinalStop = cleanFinalStop.length > 0;
+    if (hasFinalStop) {
+      combinedStops.push({
+        originalExtractedText: cleanFinalStop,
+        correctedAddress: cleanFinalStop,
+        isManuallyEdited: true,
+      });
+    }
+
     if (combinedStops.length === 0) {
       setErrorMessage('Please provide at least one address or starting location to optimize.');
       return;
@@ -402,6 +450,10 @@ export default function App() {
         driverId: selectedDriverId,
         createdBy: currentUser?.username || currentUser?.fullName,
         routeDate,
+        factorInTraffic: routeOptions.factorInTraffic,
+        avoidTolls: routeOptions.avoidTolls,
+        avoidHighways: routeOptions.avoidHighways,
+        hasFinalStop,
         stops: combinedStops,
       });
 
@@ -426,6 +478,7 @@ export default function App() {
     clearRouteStorage();
     setManifest(null);
     setStops([]);
+    setFinalStopAddress('');
     setFiles([]);
     setErrorMessage(null);
     setInfoMessage(null);
@@ -498,6 +551,8 @@ export default function App() {
               <Step2Verify
                 originAddress={originAddress}
                 setOriginAddress={setOriginAddress}
+                finalStopAddress={finalStopAddress}
+                setFinalStopAddress={setFinalStopAddress}
                 stops={stops}
                 setStops={setStops}
                 drivers={drivers}
@@ -506,6 +561,8 @@ export default function App() {
                 routeDate={routeDate}
                 setRouteDate={setRouteDate}
                 manifest={manifest}
+                routeOptions={routeOptions}
+                setRouteOptions={setRouteOptions}
                 onOptimize={handleOptimize}
                 onBackToUpload={() => {
                   setErrorMessage(null);

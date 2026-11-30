@@ -22,7 +22,35 @@ public class OptimizeRouteRequest {
 
     private LocalDate routeDate;
 
+    @Builder.Default
+    private Boolean factorInTraffic = true;
+
+    @Builder.Default
+    private Boolean avoidTolls = false;
+
+    @Builder.Default
+    private Boolean avoidHighways = false;
+
+    @Builder.Default
+    private Boolean hasFinalStop = false;
+
     @NotEmpty(message = "At least one stop must be provided")
     @Valid
     private List<StopInputDto> stops;
+
+    public boolean isFactorInTraffic() {
+        return factorInTraffic == null || factorInTraffic;
+    }
+
+    public boolean isAvoidTolls() {
+        return Boolean.TRUE.equals(avoidTolls);
+    }
+
+    public boolean isAvoidHighways() {
+        return Boolean.TRUE.equals(avoidHighways);
+    }
+
+    public boolean isHasFinalStop() {
+        return Boolean.TRUE.equals(hasFinalStop);
+    }
 }

@@ -12,6 +12,9 @@ import {
   Trash2,
   History,
   PenLine,
+  Camera,
+  Images,
+  Plus,
 } from 'lucide-react';
 
 export default function Step1Upload({
@@ -27,13 +30,21 @@ export default function Step1Upload({
   onStartManualEntry,
   isLoading,
 }) {
-  const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [isSourceModalOpen, setIsSourceModalOpen] = useState(false);
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files.length > 0) {
       const newFiles = Array.from(e.target.files);
       setFiles((prev) => [...prev, ...newFiles]);
+    }
+    // Always dismiss the Add Photos modal once the selection dialog returns
+    setIsSourceModalOpen(false);
+    // Reset input value so consecutive photo snaps trigger onChange
+    if (e.target) {
+      e.target.value = '';
     }
   };
 
@@ -63,7 +74,8 @@ export default function Step1Upload({
 
   const clearAllFiles = () => {
     setFiles([]);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
   };
 
   const validStops = (stops || []).filter(
@@ -73,6 +85,26 @@ export default function Step1Upload({
 
   return (
     <div className="flex flex-col flex-1 pb-28">
+      {/* Hidden inputs outside any clickable area to prevent click bubbling */}
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleFileChange}
+        onClick={(e) => e.stopPropagation()}
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={handleFileChange}
+        onClick={(e) => e.stopPropagation()}
+      />
+
       <div className="p-4 space-y-4">
         {/* Existing Route / Stops Status Card if already scanned */}
         {hasExistingStops && (
@@ -153,36 +185,50 @@ export default function Step1Upload({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-          className={`relative border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center min-h-[170px] ${
+          onClick={() => setIsSourceModalOpen(true)}
+          className={`relative border-2 border-dashed rounded-2xl p-5 sm:p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center min-h-[180px] ${
             isDragOver
               ? 'border-indigo-500 bg-indigo-50/50 scale-[0.99]'
               : 'border-slate-300 hover:border-indigo-400 bg-slate-50/60 hover:bg-slate-50'
           }`}
         >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={handleFileChange}
-          />
-
-          <div className="w-14 h-14 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+          <div className="w-14 h-14 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
             <UploadCloud className="w-7 h-7" />
           </div>
 
           <p className="text-sm font-bold text-slate-900">
-            Tap to select or take screenshots
+            Tap to upload screenshots or snap photo
           </p>
-          <p className="text-xs text-slate-500 mt-1">
-            Supports multiple PNG, JPG, or WEBP photos
+          <p className="text-xs text-slate-500 mt-0.5">
+            Supports camera capture & multiple gallery photos
           </p>
 
-          <div className="mt-3 inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-white border border-slate-200 text-[11px] text-slate-600 font-semibold shadow-2xs">
-            <ImagePlus className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Photo Library & Camera</span>
+          {/* Quick Choice Action Buttons inside Drop Zone */}
+          <div className="flex gap-2 w-full max-w-xs mt-3.5" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsSourceModalOpen(false);
+                cameraInputRef.current?.click();
+              }}
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-slate-800 text-xs font-bold flex items-center justify-center space-x-1.5 shadow-2xs transition-all active:scale-[0.98]"
+            >
+              <Camera className="w-4 h-4 text-indigo-600" />
+              <span>Camera</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsSourceModalOpen(false);
+                galleryInputRef.current?.click();
+              }}
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-slate-800 text-xs font-bold flex items-center justify-center space-x-1.5 shadow-2xs transition-all active:scale-[0.98]"
+            >
+              <Images className="w-4 h-4 text-emerald-600" />
+              <span>Photo Library</span>
+            </button>
           </div>
         </div>
 
@@ -193,13 +239,23 @@ export default function Step1Upload({
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                 Selected Photos ({files.length})
               </h3>
-              <button
-                type="button"
-                onClick={clearAllFiles}
-                className="text-xs text-rose-600 hover:text-rose-700 font-semibold py-1 px-2 transition-colors"
-              >
-                Clear all
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSourceModalOpen(true)}
+                  className="text-xs text-indigo-600 hover:text-indigo-800 font-bold py-1 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 flex items-center space-x-1 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add More</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={clearAllFiles}
+                  className="text-xs text-rose-600 hover:text-rose-700 font-semibold py-1 px-2 transition-colors"
+                >
+                  Clear all
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -341,10 +397,10 @@ export default function Step1Upload({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => setIsSourceModalOpen(true)}
               className="flex-1 min-h-[48px] rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs flex items-center justify-center space-x-1.5 transition-colors"
             >
-              <UploadCloud className="w-4 h-4" />
+              <ImagePlus className="w-4 h-4" />
               <span>Select Photos</span>
             </button>
 
@@ -360,6 +416,85 @@ export default function Step1Upload({
           </div>
         )}
       </div>
+
+      {/* Photo Source Selection Sheet / Modal */}
+      {isSourceModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
+          onClick={() => setIsSourceModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 animate-in slide-in-from-bottom-6 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-1">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Add Manifest Photos</h3>
+                <p className="text-xs text-slate-500">Choose camera capture or photo library</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSourceModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Source Options */}
+            <div className="space-y-2.5">
+              {/* Option 1: Take Photo via Camera */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsSourceModalOpen(false);
+                  cameraInputRef.current?.click();
+                }}
+                className="w-full min-h-[60px] p-3.5 rounded-2xl bg-indigo-50/70 hover:bg-indigo-50 border border-indigo-200 flex items-center space-x-3.5 text-left transition-all active:scale-[0.98] shadow-2xs group"
+              >
+                <div className="w-11 h-11 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+                  <Camera className="w-5 h-5" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-sm font-bold text-slate-900">Take Photo (Camera)</div>
+                  <div className="text-[11px] text-slate-600">Snap manifest paper or screen directly with camera</div>
+                </div>
+              </button>
+
+              {/* Option 2: Choose from Photo Library */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsSourceModalOpen(false);
+                  galleryInputRef.current?.click();
+                }}
+                className="w-full min-h-[60px] p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200 flex items-center space-x-3.5 text-left transition-all active:scale-[0.98] shadow-2xs group"
+              >
+                <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+                  <Images className="w-5 h-5" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-sm font-bold text-slate-900">Photo Library</div>
+                  <div className="text-[11px] text-slate-600">Choose multiple saved screenshots or gallery photos</div>
+                </div>
+              </button>
+            </div>
+
+            {/* Cancel */}
+            <button
+              type="button"
+              onClick={() => setIsSourceModalOpen(false)}
+              className="w-full min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

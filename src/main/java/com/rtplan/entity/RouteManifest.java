@@ -33,6 +33,22 @@ public class RouteManifest {
     @Column(name = "CreatedBy", length = 50)
     private String createdBy;
 
+    @Column(name = "FactorInTraffic")
+    @Builder.Default
+    private Boolean factorInTraffic = true;
+
+    @Column(name = "AvoidTolls")
+    @Builder.Default
+    private Boolean avoidTolls = false;
+
+    @Column(name = "AvoidHighways")
+    @Builder.Default
+    private Boolean avoidHighways = false;
+
+    @Column(name = "HasFinalStop")
+    @Builder.Default
+    private Boolean hasFinalStop = false;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "Status", nullable = false, length = 30)
     @Builder.Default

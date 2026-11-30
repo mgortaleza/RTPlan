@@ -23,6 +23,10 @@ public class ManifestResponse {
     private LocalDate routeDate;
     private ManifestStatus status;
     private LocalDateTime createdAt;
+    private Boolean factorInTraffic;
+    private Boolean avoidTolls;
+    private Boolean avoidHighways;
+    private Boolean hasFinalStop;
     private List<RouteStopResponse> stops;
     private List<RouteLinkResponse> links;
 
@@ -35,6 +39,10 @@ public class ManifestResponse {
                 .routeDate(entity.getRouteDate())
                 .status(entity.getStatus())
                 .createdAt(entity.getCreatedAt())
+                .factorInTraffic(entity.getFactorInTraffic())
+                .avoidTolls(entity.getAvoidTolls())
+                .avoidHighways(entity.getAvoidHighways())
+                .hasFinalStop(entity.getHasFinalStop())
                 .stops(entity.getStops() != null
                         ? entity.getStops().stream().map(RouteStopResponse::fromEntity).toList()
                         : Collections.emptyList())

@@ -127,4 +127,24 @@ class RouteChunkingServiceTest {
         assertTrue(links.get(2).getGoogleMapsUrl().contains("origin=" + stops.get(18).getLatitude()));
         assertTrue(links.get(2).getGoogleMapsUrl().contains("destination=" + stops.get(24).getLatitude()));
     }
+
+    @Test
+    @DisplayName("Should omit origin on Leg 1 and route to Stop 0 as first waypoint when navigateToOriginFirst is true")
+    void testNavigateToOriginFirstChunking() {
+        List<RouteStop> stops = createMockStops(11);
+        List<RouteLink> links = chunkingService.generateChunkedLinks(stops, true);
+
+        assertEquals(2, links.size());
+
+        // Leg 1: Current Location -> Stops 0..8 (no origin= parameter, Stop 0 is first waypoint, Stop 8 is destination)
+        String leg1Url = links.get(0).getGoogleMapsUrl();
+        assertFalse(leg1Url.contains("origin="), "Leg 1 must omit origin= so Google Maps starts from current location");
+        assertTrue(leg1Url.contains("waypoints=" + stops.get(0).getLatitude()), "Stop 0 must be first waypoint");
+        assertTrue(leg1Url.contains("destination=" + stops.get(8).getLatitude()), "Stop 8 must be Leg 1 destination");
+
+        // Leg 2: Carries Stop 8 over as origin -> Stops 9..10
+        String leg2Url = links.get(1).getGoogleMapsUrl();
+        assertTrue(leg2Url.contains("origin=" + stops.get(8).getLatitude()), "Leg 2 must start at Stop 8");
+        assertTrue(leg2Url.contains("destination=" + stops.get(10).getLatitude()));
+    }
 }

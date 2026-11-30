@@ -20,6 +20,14 @@ import {
   BookmarkPlus,
   Bookmark,
   ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  Car,
+  Shield,
+  Gauge,
+  Flag,
+  X,
+  CornerDownLeft,
 } from 'lucide-react';
 import { loadFromStorage, saveToStorage } from '../utils/storage';
 
@@ -39,6 +47,8 @@ export const DEFAULT_PRESETS = [
 export default function Step2Verify({
   originAddress,
   setOriginAddress,
+  finalStopAddress: propFinalStopAddress,
+  setFinalStopAddress: propSetFinalStopAddress,
   stops,
   setStops,
   drivers,
@@ -47,6 +57,8 @@ export default function Step2Verify({
   routeDate,
   setRouteDate,
   manifest = null,
+  routeOptions: propRouteOptions,
+  setRouteOptions: propSetRouteOptions,
   onOptimize,
   onBackToUpload,
   onGoToDrive,
@@ -83,6 +95,22 @@ export default function Step2Verify({
   const [selectedPresetId, setSelectedPresetId] = useState('');
   const [isSavingPreset, setIsSavingPreset] = useState(false);
   const [newPresetLabel, setNewPresetLabel] = useState('');
+
+  // Routing Options (Live Traffic, Avoid Tolls, Avoid Highways)
+  const [internalRouteOptions, setInternalRouteOptions] = useState({
+    factorInTraffic: true,
+    avoidTolls: false,
+    avoidHighways: false,
+  });
+
+  const routeOptions = propRouteOptions ?? internalRouteOptions;
+  const setRouteOptions = propSetRouteOptions ?? setInternalRouteOptions;
+  const [isRouteOptionsExpanded, setIsRouteOptionsExpanded] = useState(true);
+
+  const [internalFinalStop, setInternalFinalStop] = useState('');
+  const finalStopAddress = propFinalStopAddress ?? internalFinalStop;
+  const setFinalStopAddress = propSetFinalStopAddress ?? setInternalFinalStop;
+  const [isFinalFromIngested, setIsFinalFromIngested] = useState(false);
 
   useEffect(() => {
     saveToStorage('origin_presets', presets);
@@ -213,10 +241,119 @@ export default function Step2Verify({
     setTimeout(() => setOriginNotice(null), 3000);
   };
 
-  const totalStopCount = stops.filter((s) => s.correctedAddress?.trim()).length + (originAddress.trim() ? 1 : 0);
+  // Assign a scanned address as the fixed final stop
+  const handleSetAsFinalStop = (index) => {
+    const selectedStop = stops[index];
+    if (!selectedStop || !selectedStop.correctedAddress?.trim()) return;
+
+    const newFinal = selectedStop.correctedAddress.trim();
+    const prevFinal = (finalStopAddress || '').trim();
+
+    setFinalStopAddress(newFinal);
+    setIsFinalFromIngested(true);
+
+    // Remove selected stop from intermediate stops; if a previous ingested stop was pinned as final, return it to stops
+    setStops((prev) => {
+      const remaining = prev.filter((_, i) => i !== index);
+      if (
+        isFinalFromIngested &&
+        prevFinal &&
+        prevFinal.toLowerCase() !== newFinal.toLowerCase() &&
+        !remaining.some((s) => (s.correctedAddress || '').trim().toLowerCase() === prevFinal.toLowerCase())
+      ) {
+        return [
+          ...remaining,
+          {
+            originalExtractedText: prevFinal,
+            correctedAddress: prevFinal,
+            isManuallyEdited: false,
+          },
+        ];
+      }
+      return remaining;
+    });
+
+    setOriginNotice(`Set "${newFinal.length > 35 ? newFinal.slice(0, 35) + '...' : newFinal}" as Final Stop.`);
+    setTimeout(() => setOriginNotice(null), 4000);
+  };
+
+  // Return pinned final stop back into the intermediate delivery stops list
+  const handleMoveFinalBackToStops = () => {
+    const cleanFinal = (finalStopAddress || '').trim();
+    if (!cleanFinal) return;
+
+    setStops((prev) => [
+      ...prev,
+      {
+        originalExtractedText: cleanFinal,
+        correctedAddress: cleanFinal,
+        isManuallyEdited: false,
+      },
+    ]);
+    setFinalStopAddress('');
+    setIsFinalFromIngested(false);
+    setOriginNotice('Moved Final Stop back into Delivery Stops.');
+    setTimeout(() => setOriginNotice(null), 3000);
+  };
+
+  // Select final stop from ingested stops, origin, or presets dropdown
+  const handleSelectFinalOption = (e) => {
+    const val = e.target.value;
+    if (!val) return;
+
+    if (val.startsWith('stop_')) {
+      const idx = parseInt(val.replace('stop_', ''), 10);
+      if (!Number.isNaN(idx)) {
+        handleSetAsFinalStop(idx);
+      }
+      return;
+    }
+
+    const prevFinal = (finalStopAddress || '').trim();
+    const restorePrevIfIngested = () => {
+      if (isFinalFromIngested && prevFinal) {
+        setStops((prev) => {
+          if (prev.some((s) => (s.correctedAddress || '').trim().toLowerCase() === prevFinal.toLowerCase())) {
+            return prev;
+          }
+          return [
+            ...prev,
+            {
+              originalExtractedText: prevFinal,
+              correctedAddress: prevFinal,
+              isManuallyEdited: false,
+            },
+          ];
+        });
+      }
+    };
+
+    if (val === 'origin' && originAddress.trim()) {
+      restorePrevIfIngested();
+      setFinalStopAddress(originAddress.trim());
+      setIsFinalFromIngested(false);
+      setOriginNotice('Set Final Stop to return to Starting Origin.');
+      setTimeout(() => setOriginNotice(null), 3000);
+    } else if (val.startsWith('preset_')) {
+      const presetId = val.replace('preset_', '');
+      const found = presets.find((p) => p.id === presetId);
+      if (found) {
+        restorePrevIfIngested();
+        setFinalStopAddress(found.address);
+        setIsFinalFromIngested(false);
+        setOriginNotice(`Set Final Stop to preset "${found.label}".`);
+        setTimeout(() => setOriginNotice(null), 3000);
+      }
+    }
+  };
+
+  const validDeliveryStopCount = stops.filter((s) => s.correctedAddress?.trim()).length;
+  const hasOrigin = Boolean(originAddress.trim());
+  const hasFinal = Boolean((finalStopAddress || '').trim());
+  const totalStopCount = validDeliveryStopCount + (hasOrigin ? 1 : 0) + (hasFinal ? 1 : 0);
 
   return (
-    <div className="flex flex-col flex-1 pb-36">
+    <div className="flex flex-col flex-1 pb-72">
       <div className="p-4 space-y-4">
         {/* Navigation & Header Summary */}
         <div className="flex items-center justify-between">
@@ -413,6 +550,110 @@ export default function Step2Verify({
           </div>
         </div>
 
+        {/* Final Stop (End Destination - Optional) Card */}
+        <div className="bg-rose-50/60 border border-rose-200 rounded-2xl p-3.5 space-y-3 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-bold text-rose-800 uppercase tracking-wider flex items-center space-x-1.5">
+              <Flag className="w-3.5 h-3.5 text-rose-600" />
+              <span>Final Stop (End Destination)</span>
+            </label>
+            <span
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                hasFinal
+                  ? 'text-rose-800 bg-rose-100 border-rose-200'
+                  : 'text-slate-600 bg-white border-slate-200'
+              }`}
+            >
+              {hasFinal ? `Stop #${totalStopCount} (Locked)` : 'Optional (Auto)'}
+            </span>
+          </div>
+
+          <div className="relative flex items-center gap-1.5">
+            <div className="relative flex-1">
+              <input
+                type="text"
+                value={finalStopAddress}
+                onChange={(e) => {
+                  setFinalStopAddress(e.target.value);
+                  setIsFinalFromIngested(false);
+                }}
+                placeholder="Enter final stop address or select below (optional)..."
+                className="w-full bg-white border border-rose-300 focus:border-rose-600 rounded-xl pl-3.5 pr-8 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/20 shadow-2xs font-medium"
+              />
+              {hasFinal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFinalStopAddress('');
+                    setIsFinalFromIngested(false);
+                  }}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-rose-600 transition-colors"
+                  title="Clear Final Stop"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {hasFinal && (
+              <button
+                type="button"
+                onClick={handleMoveFinalBackToStops}
+                className="px-2.5 py-2.5 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 text-[10px] font-bold flex items-center space-x-1 shadow-2xs transition-colors shrink-0"
+                title="Move this address back into the regular delivery stops list"
+              >
+                <CornerDownLeft className="w-3.5 h-3.5" />
+                <span>To List</span>
+              </button>
+            )}
+          </div>
+
+          {/* Quick Select from Ingested List, Origin, or Presets */}
+          <div className="pt-1 border-t border-rose-200/60 space-y-1.5">
+            <span className="text-[11px] font-bold text-rose-900 block">
+              Pick from Ingested List or Saved Locations
+            </span>
+            <div className="relative">
+              <select
+                value=""
+                onChange={handleSelectFinalOption}
+                className="w-full bg-white border border-rose-300 rounded-xl pl-3 pr-8 py-2 text-xs text-slate-800 focus:outline-none focus:border-rose-600 shadow-2xs font-medium appearance-none"
+              >
+                <option value="">Choose ingested stop or saved location...</option>
+                {hasOrigin && (
+                  <optgroup label="Round-Trip">
+                    <option value="origin">Return to Starting Origin — {originAddress.trim()}</option>
+                  </optgroup>
+                )}
+                {stops.some((s) => s.correctedAddress?.trim()) && (
+                  <optgroup label="Ingested Delivery Stops">
+                    {stops.map((s, idx) => {
+                      const addr = (s.correctedAddress || '').trim();
+                      if (!addr) return null;
+                      const num = (hasOrigin ? 2 : 1) + idx;
+                      return (
+                        <option key={`final-opt-${idx}`} value={`stop_${idx}`}>
+                          Stop #{num} — {addr}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                )}
+                {presets.length > 0 && (
+                  <optgroup label="Saved Presets">
+                    {presets.map((p) => (
+                      <option key={`final-preset-${p.id}`} value={`preset_${p.id}`}>
+                        {p.label} — {p.address}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+            </div>
+          </div>
+        </div>
+
         {/* Extracted Stops List */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -420,7 +661,7 @@ export default function Step2Verify({
               Delivery Stops ({stops.length})
             </h3>
             <span className="text-[10px] text-slate-500">
-              Tap arrows or Set Origin
+              Set Origin / Set Final / Reorder
             </span>
           </div>
 
@@ -467,7 +708,7 @@ export default function Step2Verify({
                         )}
                       </div>
 
-                      {/* Stop Controls: Set as Origin, Move, Delete */}
+                      {/* Stop Controls: Set as Origin, Set as Final, Move, Delete */}
                       <div className="flex items-center space-x-1">
                         <button
                           type="button"
@@ -476,7 +717,17 @@ export default function Step2Verify({
                           title="Assign this scanned address as the starting origin depot"
                         >
                           <Building2 className="w-3 h-3 text-emerald-600" />
-                          <span>Set Origin</span>
+                          <span>Origin</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSetAsFinalStop(index)}
+                          className="px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold flex items-center space-x-1 transition-colors"
+                          title="Assign this scanned address as the final destination stop"
+                        >
+                          <Flag className="w-3 h-3 text-rose-600" />
+                          <span>Final</span>
                         </button>
 
                         <button
@@ -551,7 +802,204 @@ export default function Step2Verify({
       </div>
 
       {/* Sticky Bottom Actions Bar */}
-      <div className="fixed bottom-0 left-0 right-0 p-4 bg-white/95 backdrop-blur-lg border-t border-slate-200 z-20 max-w-md mx-auto space-y-2">
+      <div className="fixed bottom-0 left-0 right-0 p-3 bg-white/95 backdrop-blur-lg border-t border-slate-200 z-20 max-w-md mx-auto space-y-2 shadow-lg">
+        {/* Route Options Card (Collapsible right above the Optimize Route button) */}
+        <div className="bg-slate-50 border border-slate-200/90 rounded-2xl overflow-hidden shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setIsRouteOptionsExpanded((prev) => !prev)}
+            className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-slate-100/70 transition-colors"
+          >
+            <div className="flex items-center space-x-2">
+              <div className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-xs font-bold text-slate-800">Route Options</span>
+              <div className="flex items-center gap-1">
+                {routeOptions.factorInTraffic && (
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                    <span className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse" />
+                    Live Traffic
+                  </span>
+                )}
+                {routeOptions.avoidTolls && (
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                    No Tolls
+                  </span>
+                )}
+                {routeOptions.avoidHighways && (
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
+                    No Highways
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-1 text-slate-400">
+              <span className="text-[10px] font-semibold text-slate-500 hidden sm:inline">
+                {isRouteOptionsExpanded ? 'Hide' : 'Configure'}
+              </span>
+              {isRouteOptionsExpanded ? (
+                <ChevronDown className="w-4 h-4 text-slate-600" />
+              ) : (
+                <ChevronUp className="w-4 h-4 text-slate-600" />
+              )}
+            </div>
+          </button>
+
+          {isRouteOptionsExpanded && (
+            <div className="p-2.5 pt-1 space-y-1.5 border-t border-slate-200/80 max-h-56 overflow-y-auto animate-in fade-in">
+              {/* Toggle 1: Factor in Live Traffic */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(routeOptions.factorInTraffic)}
+                onClick={() =>
+                  setRouteOptions((prev) => ({
+                    ...prev,
+                    factorInTraffic: !prev.factorInTraffic,
+                  }))
+                }
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between text-left transition-all active:scale-[0.99] ${
+                  routeOptions.factorInTraffic
+                    ? 'bg-white border-emerald-300 shadow-2xs'
+                    : 'bg-white/60 border-slate-200 hover:bg-white'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5 pr-2">
+                  <div
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      routeOptions.factorInTraffic
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    <Gauge className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-800 flex items-center space-x-1.5">
+                      <span>Factor in Live Traffic</span>
+                      {routeOptions.factorInTraffic && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-500 leading-tight">
+                      Calculates fastest sequence using real-time Google traffic
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className={`w-11 h-6 flex items-center rounded-full p-1 duration-200 ease-in-out shrink-0 ${
+                    routeOptions.factorInTraffic ? 'bg-emerald-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`bg-white w-4 h-4 rounded-full shadow-md transform duration-200 ease-in-out ${
+                      routeOptions.factorInTraffic ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </div>
+              </button>
+
+              {/* Toggle 2: Avoid Tolls */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(routeOptions.avoidTolls)}
+                onClick={() =>
+                  setRouteOptions((prev) => ({
+                    ...prev,
+                    avoidTolls: !prev.avoidTolls,
+                  }))
+                }
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between text-left transition-all active:scale-[0.99] ${
+                  routeOptions.avoidTolls
+                    ? 'bg-white border-amber-300 shadow-2xs'
+                    : 'bg-white/60 border-slate-200 hover:bg-white'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5 pr-2">
+                  <div
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      routeOptions.avoidTolls
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    <Shield className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">Avoid Tolls</div>
+                    <div className="text-[10px] text-slate-500 leading-tight">
+                      Bypasses toll roads and paid bridges
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className={`w-11 h-6 flex items-center rounded-full p-1 duration-200 ease-in-out shrink-0 ${
+                    routeOptions.avoidTolls ? 'bg-amber-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`bg-white w-4 h-4 rounded-full shadow-md transform duration-200 ease-in-out ${
+                      routeOptions.avoidTolls ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </div>
+              </button>
+
+              {/* Toggle 3: Avoid Highways */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(routeOptions.avoidHighways)}
+                onClick={() =>
+                  setRouteOptions((prev) => ({
+                    ...prev,
+                    avoidHighways: !prev.avoidHighways,
+                  }))
+                }
+                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border flex items-center justify-between text-left transition-all active:scale-[0.99] ${
+                  routeOptions.avoidHighways
+                    ? 'bg-white border-indigo-300 shadow-2xs'
+                    : 'bg-white/60 border-slate-200 hover:bg-white'
+                }`}
+              >
+                <div className="flex items-center space-x-2.5 pr-2">
+                  <div
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      routeOptions.avoidHighways
+                        ? 'bg-indigo-100 text-indigo-700'
+                        : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    <Car className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">Avoid Highways</div>
+                    <div className="text-[10px] text-slate-500 leading-tight">
+                      Prefers local streets and secondary roads
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className={`w-11 h-6 flex items-center rounded-full p-1 duration-200 ease-in-out shrink-0 ${
+                    routeOptions.avoidHighways ? 'bg-indigo-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`bg-white w-4 h-4 rounded-full shadow-md transform duration-200 ease-in-out ${
+                      routeOptions.avoidHighways ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           disabled={totalStopCount === 0 || isLoading}

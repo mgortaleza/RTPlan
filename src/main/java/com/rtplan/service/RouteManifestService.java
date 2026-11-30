@@ -65,8 +65,14 @@ public class RouteManifestService {
         }
 
         // 3. Solve TSP to sequence stops
+        boolean factorInTraffic = request.getFactorInTraffic() == null || request.getFactorInTraffic();
+        boolean avoidTolls = Boolean.TRUE.equals(request.getAvoidTolls());
+        boolean avoidHighways = Boolean.TRUE.equals(request.getAvoidHighways());
+        boolean hasFinalStop = Boolean.TRUE.equals(request.getHasFinalStop());
+
         List<RouteOptimizationService.SequencedStop> sequencedStops =
-                optimizationService.optimizeRouteSequence(optimizableStops);
+                optimizationService.optimizeRouteSequence(
+                        optimizableStops, factorInTraffic, avoidTolls, avoidHighways, hasFinalStop);
 
         // Sort by optimized sequence
         sequencedStops.sort(Comparator.comparingInt(RouteOptimizationService.SequencedStop::getOptimizedSequence));
@@ -78,6 +84,10 @@ public class RouteManifestService {
                 .createdBy(request.getCreatedBy() != null && !request.getCreatedBy().isBlank()
                         ? request.getCreatedBy().trim()
                         : driver.getFullName())
+                .factorInTraffic(factorInTraffic)
+                .avoidTolls(avoidTolls)
+                .avoidHighways(avoidHighways)
+                .hasFinalStop(hasFinalStop)
                 .status(ManifestStatus.OPTIMIZED)
                 .build();
 
